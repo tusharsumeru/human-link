@@ -132,13 +132,31 @@ class Repository {
     return {'available': false};
   }
 
-  /// POST /api/user/register — creates the member in MongoDB and returns the
-  /// user map. The backend requires a unique `userName`; when the caller doesn't
-  /// supply one we derive it from the name + phone. Throws [ApiException] on
-  /// failure (409 → phone/username already registered).
+  /// POST /api/user/register/send-otp — sends the OTP a new member must enter
+  /// before their account is created, and returns the session id [register]
+  /// needs alongside the code. The session is bound to [phone] server-side.
+  /// Throws [ApiException] with the server's message (409 → the phone already
+  /// has an account).
+  Future<String> sendRegisterOtp(String phone) async {
+    final data = await _api.postJson('/api/user/register/send-otp', {
+      'phone': phone,
+    });
+    final sessionId = data is Map ? (data['sessionId'] ?? '').toString() : '';
+    if (sessionId.isNotEmpty) return sessionId;
+    throw ApiException('Could not send OTP. Please try again.');
+  }
+
+  /// POST /api/user/register — verifies [otp] against the [sessionId] that
+  /// [sendRegisterOtp] returned, then creates the member in MongoDB and returns
+  /// the user map. The backend requires a unique `userName`; when the caller
+  /// doesn't supply one we derive it from the name + phone. Throws
+  /// [ApiException] on failure (401 → wrong/expired OTP, 409 → phone/username
+  /// already registered).
   Future<Map<String, dynamic>> register({
     required String name,
     required String phone,
+    required String otp,
+    required String sessionId,
     String userName = '',
     String gotra = '',
     String native = '',
@@ -161,6 +179,8 @@ class Repository {
         if (nameKn.isNotEmpty) 'kn': nameKn,
       },
       'phone': phone,
+      'otp': otp,
+      'sessionId': sessionId,
       if (gotra.isNotEmpty) 'gotra': gotra,
       if (native.isNotEmpty) 'native': native,
       'role': role,

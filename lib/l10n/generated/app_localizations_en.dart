@@ -258,8 +258,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get registerOtpHint =>
-      'Enter the 6-digit OTP  ·  use 121212 for this demo';
+  String get registerOtpHint => 'Enter the 6-digit OTP sent to your mobile';
+
+  @override
+  String get registerResendOtp => 'Resend OTP';
 
   @override
   String get registerCreateAccountContinue => 'Create Account & Continue';

@@ -260,7 +260,10 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get registerOtpHint =>
-      '6 अंकों का OTP दर्ज करें  ·  डेमो के लिए 121212 का उपयोग करें';
+      'अपने मोबाइल पर भेजा गया 6 अंकों का OTP दर्ज करें';
+
+  @override
+  String get registerResendOtp => 'OTP पुनः भेजें';
 
   @override
   String get registerCreateAccountContinue => 'खाता बनाएं और जारी रखें';

@@ -577,8 +577,14 @@ abstract class AppLocalizations {
   /// No description provided for @registerOtpHint.
   ///
   /// In en, this message translates to:
-  /// **'Enter the 6-digit OTP  ·  use 121212 for this demo'**
+  /// **'Enter the 6-digit OTP sent to your mobile'**
   String get registerOtpHint;
+
+  /// No description provided for @registerResendOtp.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend OTP'**
+  String get registerResendOtp;
 
   /// No description provided for @registerCreateAccountContinue.
   ///

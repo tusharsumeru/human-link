@@ -19,8 +19,9 @@ import '../widgets/place_field.dart';
 import '../widgets/ui_kit.dart';
 
 /// Register screen — mirrors web `src/app/register/page.tsx`.
-/// Collects member details (name, phone, gender, gotra, native), verifies the
-/// fixed demo OTP (121212), creates a member, then offers Aadhaar identity
+/// Collects member details (name, phone, gender, gotra, native), sends an OTP
+/// to the phone and has the server verify it as part of creating the member
+/// (no account exists until the code checks out), then offers Aadhaar identity
 /// verification via DigiLocker before landing on the dashboard. Verification is
 /// skippable (it's also on the profile); lineage/heritage onboarding stays
 /// optional, done later at the member's own pace.
@@ -57,6 +58,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String _step = 'details'; // 'details' | 'otp' | 'identity'
   String _error = '';
   bool _loading = false;
+  // Returned by /api/user/register/send-otp and sent back with the code on
+  // register — the server uses it to check the OTP, and it is tied to the
+  // phone it was issued for.
+  String? _sessionId;
   bool _identityVerified = false;
   // KYC captured by DigiLocker before the account existed (details step); it's
   // written to the profile as soon as registration returns a token.
@@ -97,9 +102,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
   }
 
-  /// Validate the details and advance to OTP entry. No SMS is sent — the
-  /// backend accepts the fixed demo OTP (matches the web register flow).
-  void _handleNext() {
+  /// Validate the details, send the OTP to the phone, and advance to OTP
+  /// entry. Also what "Resend OTP" on the next step calls.
+  Future<void> _handleNext() async {
     final t = AppLocalizations.of(context);
     if (_nameCtrl.text.trim().isEmpty) {
       setState(() => _error = t.registerErrorName);
@@ -109,10 +114,40 @@ class _RegisterScreenState extends State<RegisterScreen> {
       setState(() => _error = t.registerErrorPhone);
       return;
     }
+    if (_loading) return;
     setState(() {
+      _loading = true;
       _error = '';
-      _step = 'otp';
     });
+    try {
+      final sessionId = await Repository.instance.sendRegisterOtp(
+        _phoneCtrl.text,
+      );
+      if (!mounted) return;
+      setState(() {
+        _sessionId = sessionId;
+        _otpCtrl.clear();
+        _step = 'otp';
+        _loading = false;
+      });
+    } on ApiException catch (e) {
+      // e.g. 409 "Phone number already registered" — reported here, before
+      // the member waits for a code they could never use.
+      if (!mounted) return;
+      setState(() {
+        _error = e.message.isNotEmpty ? e.message : t.registerErrorGeneric;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final detail = e is TimeoutException
+          ? t.registerErrorTimeout
+          : e.toString().replaceFirst('Exception: ', '');
+      setState(() {
+        _error = t.registerErrorNetwork(detail);
+        _loading = false;
+      });
+    }
   }
 
   /// DigiLocker came back verified. Before the account exists there's nothing to
@@ -125,18 +160,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
   }
 
+  /// Submits the code. The server checks it against the session before it
+  /// creates the account, so a wrong code comes back as an error from
+  /// [_completeRegistration] and nothing is stored.
   Future<void> _handleVerify() async {
-    if (_otpCtrl.text != '121212') {
+    final sessionId = _sessionId;
+    if (_otpCtrl.text.length != 6 || sessionId == null) {
       setState(
         () => _error = AppLocalizations.of(context).registerErrorInvalidOtp,
       );
       return;
     }
+    if (_loading) return;
     setState(() {
       _loading = true;
       _error = '';
     });
-    await _completeRegistration();
+    await _completeRegistration(otp: _otpCtrl.text, sessionId: sessionId);
   }
 
   /// Registers the member in the backend (MongoDB), persists the profile
@@ -144,7 +184,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   /// a bearer token) by that point, which is what the DigiLocker KYC needs to
   /// save against the profile. A phone that's already registered (409) surfaces
   /// an error (matches the web flow).
-  Future<void> _completeRegistration() async {
+  Future<void> _completeRegistration({
+    required String otp,
+    required String sessionId,
+  }) async {
     final auth = context.read<AuthService>();
     final phone = _phoneCtrl.text;
     final native = _nativeCtrl.text.trim().isEmpty
@@ -156,6 +199,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final res = await Repository.instance.register(
         name: _nameCtrl.text.trim(),
         phone: phone,
+        otp: otp,
+        sessionId: sessionId,
         gotra: _gotra,
         native: native,
         avatar: avatar,
@@ -587,7 +632,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
           label: t.registerContinue,
           icon: Icons.arrow_forward_rounded,
           expand: true,
-          onPressed: _handleNext,
+          loading: _loading,
+          onPressed: _loading ? null : _handleNext,
         ),
         const SizedBox(height: 14),
         Center(
@@ -707,7 +753,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             if (_error.isNotEmpty) _error = '';
           }),
           decoration: InputDecoration(
-            hintText: '1 2 1 2 1 2',
+            hintText: '• • • • • •',
             counterText: '',
             filled: true,
             fillColor: context.onBrightness(
@@ -746,16 +792,39 @@ class _RegisterScreenState extends State<RegisterScreen> {
           icon: Icons.check_circle_outline_rounded,
           expand: true,
           loading: _loading,
-          onPressed: _otpCtrl.text.length == 6 ? _handleVerify : null,
+          onPressed: _otpCtrl.text.length == 6 && !_loading
+              ? _handleVerify
+              : null,
         ),
         const SizedBox(height: 8),
         Center(
           child: TextButton(
-            onPressed: () => setState(() {
-              _step = 'details';
-              _error = '';
-              _otpCtrl.clear();
-            }),
+            // Sends a fresh code and replaces the session; the old code stops
+            // being accepted with it.
+            onPressed: _loading ? null : _handleNext,
+            child: Text(
+              t.registerResendOtp,
+              style: body(
+                13,
+                weight: FontWeight.w700,
+                color: context.onBrightness(
+                  light: AppColors.forest800,
+                  dark: AppColors.forest300,
+                ),
+              ),
+            ),
+          ),
+        ),
+        Center(
+          child: TextButton(
+            onPressed: _loading
+                ? null
+                : () => setState(() {
+                    _step = 'details';
+                    _error = '';
+                    _sessionId = null;
+                    _otpCtrl.clear();
+                  }),
             child: Text(
               t.registerBack,
               style: body(

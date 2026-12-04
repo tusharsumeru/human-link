@@ -259,7 +259,10 @@ class AppLocalizationsKn extends AppLocalizations {
   }
 
   @override
-  String get registerOtpHint => '6-ಅಂಕಿಯ OTP ನಮೂದಿಸಿ  ·  ಡೆಮೊಗಾಗಿ 121212 ಬಳಸಿ';
+  String get registerOtpHint => 'ನಿಮ್ಮ ಮೊಬೈಲ್‌ಗೆ ಕಳುಹಿಸಿದ 6-ಅಂಕಿಯ OTP ನಮೂದಿಸಿ';
+
+  @override
+  String get registerResendOtp => 'OTP ಮರುಕಳುಹಿಸಿ';
 
   @override
   String get registerCreateAccountContinue => 'ಖಾತೆ ರಚಿಸಿ ಮತ್ತು ಮುಂದುವರಿಸಿ';
